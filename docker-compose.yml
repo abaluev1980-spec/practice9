@@ -1,0 +1,124 @@
+name: ${COMPOSE_PROJECT_NAME:-music_pipeline}
+
+x-app: &app
+  build: .
+  image: music-pipeline:1.0
+  environment: &environment
+    DATABASE_URL: postgresql://music:${POSTGRES_PASSWORD:?Заполните .env по README}@postgres/music
+    PREFECT_API_URL: http://prefect:4200/api
+    GOTIFY_URL: http://gotify:80
+    DATA_ROOT: /data
+    PIPELINE_ENV: ${PIPELINE_ENV:-demo}
+    PIPELINE_OWNER: ${PIPELINE_OWNER:-abaluev1980-spec}
+    REPORT_BASE_URL: ${REPORT_PUBLIC_URL:-http://localhost:${REPORT_PORT:-8080}}
+    PREFECT_UI_URL: http://localhost:${PREFECT_PORT:-4200}
+    GOTIFY_BROWSER_URL: http://localhost:${GOTIFY_PORT:-8081}
+  volumes:
+    - artifacts:/data
+    - ./config.yaml:/app/config.yaml:ro
+
+services:
+  postgres:
+    image: postgres:16.11-alpine
+    # Без JIT; статистика планировщика обновляется и для небольших таблиц.
+    command: [postgres, -c, jit=off, -c, autovacuum_analyze_threshold=5]
+    environment:
+      POSTGRES_USER: music
+      POSTGRES_DB: music
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Заполните .env по README}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U music -d music"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  gotify:
+    image: gotify/server:3.1.1
+    environment:
+      GOTIFY_DEFAULTUSER_NAME: operator
+      GOTIFY_DEFAULTUSER_PASS: ${GOTIFY_PASSWORD:?Заполните .env по README}
+    volumes:
+      - messages:/app/data
+    ports:
+      - "127.0.0.1:${GOTIFY_PORT:-8081}:80"
+    restart: unless-stopped
+
+  prefect:
+    <<: *app
+    command: [prefect, server, start, --host, 0.0.0.0]
+    environment:
+      <<: *environment
+      PREFECT_SERVER_DATABASE_CONNECTION_URL: postgresql+asyncpg://music:${POSTGRES_PASSWORD}@postgres/prefect
+      PREFECT_SERVER_UI_API_URL: ${PREFECT_PUBLIC_API_URL:-http://localhost:${PREFECT_PORT:-4200}/api}
+      PREFECT_UI_STATIC_DIRECTORY: /data/prefect/ui
+    ports:
+      - "127.0.0.1:${PREFECT_PORT:-4200}:4200"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health', timeout=5)"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 30s
+    restart: unless-stopped
+
+  init:
+    <<: *app
+    command: [python, -m, pipeline.run, init]
+    environment:
+      <<: *environment
+      GOTIFY_PASSWORD: ${GOTIFY_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gotify:
+        condition: service_started
+
+  worker:
+    <<: *app
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      prefect:
+        condition: service_healthy
+    restart: unless-stopped
+
+  report:
+    <<: *app
+    command: [python, -m, http.server, "8080", --directory, /data/reports]
+    ports:
+      - "127.0.0.1:${REPORT_PORT:-8080}:8080"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  fault-source:
+    <<: *app
+    profiles: [checks]
+    command: [python, -m, tools.fault_source]
+    volumes: []
+
+  checks:
+    <<: *app
+    profiles: [checks]
+    command: [python, -m, tools.experiments]
+    environment:
+      <<: *environment
+      GOTIFY_PASSWORD: ${GOTIFY_PASSWORD}
+    depends_on:
+      worker:
+        condition: service_started
+      fault-source:
+        condition: service_started
+
+volumes:
+  database:
+  artifacts:
+  messages:

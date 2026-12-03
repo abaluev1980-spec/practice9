@@ -1,0 +1,32 @@
+project: "Музыкальная витрина Last.fm"
+owner: "abaluev1980-spec"
+schedule:
+  cron: "0 3 * * *"
+  timezone: Asia/Yekaterinburg
+source:
+  path: fixtures/lastfm.json
+  timeout_s: 10
+  max_bytes: 15000000
+reliability:
+  retries: 3
+  delays_s: [1, 2, 4]
+  max_task_seconds: 120
+quality:
+  max_quarantine_share: 0.02
+  mean_plays_change: 0.30
+recommendations:
+  k: 10
+  neighbors: 20
+  shrinkage: 10.0
+  seed: 73
+  min_history: 5
+cost:
+  cpu_hour_rub: 5.0
+  storage_gib_month_rub: 3.0
+environments:
+  demo:
+    description: "Локальная демонстрация на реальной выборке HetRec 2011"
+  test:
+    description: "Отдельные бизнес-партиции для экспериментов со сбоями"
+  prod:
+    description: "Отдельные бизнес-партиции для настроенного источника"

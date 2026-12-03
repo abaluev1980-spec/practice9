@@ -1,0 +1,10 @@
+{
+  "source": "https://files.grouplens.org/datasets/hetrec2011/hetrec2011-lastfm-2k.zip",
+  "source_sha256": "6738f48195667ff03caaab4d32ca9a3133d8cc026b7c3cdaf6ce1010e913c59c",
+  "fixture_sha256": "60e4f3ea6391eb68670b3e522535da5f981d1f623d8942b0671b7166c72023e5",
+  "users": 95,
+  "artists": 400,
+  "events": 2349,
+  "selection": "First 96 sorted users with at least 30 artists; top 400 artists by listener count among those users, ties by artist ID. Original positive listening counts retained.",
+  "license": "Non-commercial use; see SOURCE.txt"
+}
